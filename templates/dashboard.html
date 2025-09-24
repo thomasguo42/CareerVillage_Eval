@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>Dashboard</h2>
+    <a href="{{ url_for('upload_file') }}" class="btn btn-primary">New Upload</a>
+</div>
+
+{% if uploads %}
+<div class="table-responsive">
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>Filename</th>
+                <th>Upload Time</th>
+                <th>Status</th>
+                <th>Progress</th>
+                <th>Model</th>
+                <th>Criteria</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for upload in uploads %}
+            <tr>
+                <td>{{ upload.filename }}</td>
+                <td>{{ upload.upload_time.strftime('%Y-%m-%d %H:%M') }}</td>
+                <td>
+                    {% if upload.status == 'completed' %}
+                        <span class="badge bg-success">Completed</span>
+                    {% elif upload.status == 'processing' %}
+                        <span class="badge bg-warning">Processing</span>
+                    {% elif upload.status == 'pending_config' %}
+                        <span class="badge bg-info">Pending Config</span>
+                    {% elif upload.status == 'failed' %}
+                        <span class="badge bg-danger">Failed</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if upload.total_rows %}
+                        <div class="progress" style="width: 100px;">
+                            {% set progress = (upload.processed_rows / upload.total_rows * 100) | round(1) %}
+                            <div class="progress-bar" role="progressbar" style="width: {{ progress }}%">
+                                {{ progress }}%
+                            </div>
+                        </div>
+                        <small class="text-muted">{{ upload.processed_rows }}/{{ upload.total_rows }}</small>
+                    {% else %}
+                        N/A
+                    {% endif %}
+                </td>
+                <td><small>{{ upload.model_name }}</small></td>
+                <td><small class="text-muted">{{ upload.criteria[:50] }}{% if upload.criteria|length > 50 %}...{% endif %}</small></td>
+                <td>
+                    {% if upload.status == 'completed' %}
+                        <a href="{{ url_for('view_results', upload_id=upload.id) }}" class="btn btn-sm btn-primary">View Results</a>
+                        <a href="{{ url_for('download_file', upload_id=upload.id) }}" class="btn btn-sm btn-success btn-sm">Download</a>
+                    {% elif upload.status == 'processing' %}
+                        <button class="btn btn-sm btn-secondary" onclick="refreshStatus({{ upload.id }})">Refresh</button>
+                    {% elif upload.status == 'pending_config' %}
+                        <a href="{{ url_for('configure_columns', upload_id=upload.id) }}" class="btn btn-sm btn-warning">Configure</a>
+                    {% elif upload.status == 'failed' %}
+                        <span class="text-muted">Failed</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="text-center py-5">
+    <h4>No uploads yet</h4>
+    <p class="text-muted">Upload your first CSV file to get started</p>
+    <a href="{{ url_for('upload_file') }}" class="btn btn-primary">Upload CSV</a>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+function refreshStatus(uploadId) {
+    fetch(`/status/${uploadId}`)
+        .then(response => response.json())
+        .then(data => {
+            if (data.status === 'completed') {
+                location.reload();
+            }
+        })
+        .catch(error => console.error('Error:', error));
+}
+
+// Auto-refresh processing uploads every 10 seconds
+setInterval(() => {
+    const processingRows = document.querySelectorAll('.badge.bg-warning');
+    if (processingRows.length > 0) {
+        location.reload();
+    }
+}, 10000);
+</script>
+{% endblock %}

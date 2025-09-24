@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <h4 class="mb-0">Upload CSV for Evaluation</h4>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-info">
+                    <strong>Requirements:</strong>
+                    <ul class="mb-0">
+                        <li>CSV file must contain a 'description' column</li>
+                        <li>Valid OpenAI API key required</li>
+                        <li>Evaluation criteria should describe what makes a "good" system output</li>
+                    </ul>
+                </div>
+
+                <form method="POST" enctype="multipart/form-data">
+                    <div class="mb-3">
+                        <label for="file" class="form-label">CSV File</label>
+                        <input type="file" class="form-control" id="file" name="file" accept=".csv" required>
+                        <div class="form-text">Upload a CSV file with a 'description' column containing the text to evaluate.</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="api_key" class="form-label">OpenAI API Key</label>
+                        <input type="password" class="form-control" id="api_key" name="api_key" required>
+                        <div class="form-text">Your OpenAI API key (starts with 'sk-'). This is stored temporarily for processing only.</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="model_name" class="form-label">OpenAI Model</label>
+                        <select class="form-select" id="model_name" name="model_name" required>
+                            <option value="gpt-3.5-turbo">GPT-3.5 Turbo (Recommended)</option>
+                            <option value="gpt-4">GPT-4</option>
+                            <option value="gpt-4-turbo-preview">GPT-4 Turbo</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="criteria" class="form-label">Evaluation Criteria</label>
+                        <textarea class="form-control" id="criteria" name="criteria" rows="4" required 
+                                  placeholder="Example: A good message is helpful, relevant, coherent, and grammatically correct. A bad message is nonsensical, irrelevant, or unhelpful.">A good message is helpful, relevant, coherent, and grammatically correct. A bad message is nonsensical, irrelevant, or unhelpful.</textarea>
+                        <div class="form-text">Describe what criteria should be used to evaluate system outputs as 'good' or 'bad'.</div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-lg">Upload and Process</button>
+                    <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">Cancel</a>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,513 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2>Evaluation Results</h2>
+        <p class="text-muted">File: {{ upload.filename }} | Model: {{ upload.model_name }}</p>
+    </div>
+    <div>
+        <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">Back to Dashboard</a>
+        <a href="{{ url_for('download_file', upload_id=upload.id) }}" class="btn btn-success">Download CSV</a>
+    </div>
+</div>
+
+<!-- Columns Configuration Display -->
+<div class="card mb-4">
+    <div class="card-header">
+        <h6 class="mb-0">Analyzed Columns & Evaluation Criteria</h6>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-6">
+                <strong>Selected Columns:</strong>
+                <ul class="mb-3">
+                    {% for config in column_configs %}
+                    <li><strong>{{ config.column_name }}</strong>: {{ config.column_description }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+            <div class="col-md-6">
+                <strong>Evaluation Criteria:</strong>
+                <p class="mb-0">{{ upload.criteria }}</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Dynamic Threshold Control -->
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h6 class="mb-0">Quality Threshold Control</h6>
+        <button class="btn btn-sm btn-outline-primary" onclick="saveThreshold()">Save as Default</button>
+    </div>
+    <div class="card-body">
+        <div class="row align-items-center">
+            <div class="col-md-8">
+                <label for="thresholdSlider" class="form-label">
+                    Current Threshold: <span id="thresholdDisplay" class="fw-bold text-primary">{{ current_threshold }}</span>
+                </label>
+                <input type="range" class="form-range" id="thresholdSlider" 
+                       min="0" max="1" step="0.01" value="{{ current_threshold }}">
+                <div class="d-flex justify-content-between">
+                    <small class="text-muted">0.0 (All Bad)</small>
+                    <small class="text-muted">0.5 (Balanced)</small>
+                    <small class="text-muted">1.0 (All Good)</small>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="text-center">
+                    <div class="fw-bold">Impact Preview</div>
+                    <div id="impactPreview" class="mt-2">
+                        <span class="badge bg-success me-2">Good: <span id="previewGood">{{ stats.good }}</span></span>
+                        <span class="badge bg-danger">Bad: <span id="previewBad">{{ stats.bad }}</span></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Score Distribution Histogram -->
+<div class="card mb-4">
+    <div class="card-header">
+        <h6 class="mb-0">Score Distribution</h6>
+    </div>
+    <div class="card-body">
+        <canvas id="scoreHistogram" width="400" height="200"></canvas>
+        <div class="mt-2 text-center">
+            <small class="text-muted">Average Score: {{ stats.avg_score }}</small>
+        </div>
+    </div>
+</div>
+
+<!-- Summary Statistics -->
+<div class="row mb-4">
+    <div class="col-md-3">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-primary">{{ stats.total }}</h3>
+                <p class="mb-0">Total Records</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-success" id="goodCount">{{ stats.good }} ({{ stats.good_percentage }}%)</h3>
+                <p class="mb-0">Good Outputs</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-danger" id="badCount">{{ stats.bad }} ({{ 100 - stats.good_percentage }}%)</h3>
+                <p class="mb-0">Bad Outputs</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-warning">{{ stats.pii }} ({{ stats.pii_percentage }}%)</h3>
+                <p class="mb-0">Contains PII</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Filter Controls -->
+<div class="card mb-4">
+    <div class="card-body">
+        <div class="row align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">Filter by Score Range</label>
+                <select class="form-select" id="scoreFilter">
+                    <option value="">All Scores</option>
+                    <option value="0.0-0.2">0.0 - 0.2 (Very Poor)</option>
+                    <option value="0.2-0.4">0.2 - 0.4 (Poor)</option>
+                    <option value="0.4-0.6">0.4 - 0.6 (Average)</option>
+                    <option value="0.6-0.8">0.6 - 0.8 (Good)</option>
+                    <option value="0.8-1.0">0.8 - 1.0 (Excellent)</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Filter by Quality (Current Threshold)</label>
+                <select class="form-select" id="qualityFilter">
+                    <option value="">All</option>
+                    <option value="good" {% if active_filter == 'good' %}selected{% endif %}>Good Only</option>
+                    <option value="bad" {% if active_filter == 'bad' %}selected{% endif %}>Bad Only</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Filter by PII</label>
+                <select class="form-select" id="piiFilter">
+                    <option value="" {% if not pii_filter %}selected{% endif %}>All</option>
+                    <option value="true" {% if pii_filter in ['true','1','yes','y'] %}selected{% endif %}>Contains PII</option>
+                    <option value="false" {% if pii_filter in ['false','0','no','n'] %}selected{% endif %}>No PII</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Search Content</label>
+                <input type="text" class="form-control" id="searchText" placeholder="Search in content..." value="{{ search_text }}">
+            </div>
+        </div>
+        <div class="row mt-2">
+            <div class="col-12">
+                <button class="btn btn-primary btn-sm" onclick="applyFilters()">Apply Filters</button>
+                <button class="btn btn-outline-secondary btn-sm" onclick="clearFilters()">Clear All</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Results Table -->
+<div class="card">
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th style="width: 5%">#</th>
+                        <th style="width: 35%">Combined Content</th>
+                        <th style="width: 10%">Score</th>
+                        <th style="width: 10%">Quality</th>
+                        <th style="width: 8%">PII</th>
+                        <th style="width: 32%">Evaluation Reason</th>
+                    </tr>
+                </thead>
+                <tbody id="resultsTable">
+                    {% for result in results.items %}
+                    <tr data-score="{{ result.quality_score }}" 
+                        data-pii="{{ result.contains_pii | lower }}"
+                        data-content="{{ result.combined_content | lower }}"
+                        class="result-row">
+                        <td>{{ result.row_index + 1 }}</td>
+                        <td>
+                            <div class="text-truncate" style="max-width: 300px;" title="{{ result.combined_content }}">
+                                {{ result.combined_content }}
+                            </div>
+                        </td>
+                        <td>
+                            <div class="text-center">
+                                <div class="score-badge" style="background: {{ 'linear-gradient(90deg, #dc3545 0%, #ffc107 50%, #28a745 100%)' if result.quality_score else '#f8f9fa' }}; 
+                                                              background-position: {{ (result.quality_score * 100) }}% center;
+                                                              background-size: 100% 4px;
+                                                              background-repeat: no-repeat;
+                                                              background-position-y: bottom;
+                                                              padding-bottom: 6px;">
+                                    <strong>{{ "%.3f" | format(result.quality_score) }}</strong>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="quality-cell" data-threshold="{{ current_threshold }}">
+                            {% if result.quality_score >= current_threshold %}
+                                <span class="badge bg-success">Good</span>
+                            {% else %}
+                                <span class="badge bg-danger">Bad</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if result.contains_pii %}
+                                <span class="badge bg-warning">PII</span>
+                            {% else %}
+                                <span class="badge bg-light text-dark">Clean</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <small class="text-muted">{{ result.evaluation_reason }}</small>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- Pagination -->
+        {% if results.pages > 1 %}
+        <nav aria-label="Results pagination" class="mt-4">
+            <ul class="pagination justify-content-center">
+                {% if results.has_prev %}
+                    <li class="page-item">
+                        <a class="page-link" href="{{ url_for('view_results', upload_id=upload.id, page=results.prev_num, threshold=current_threshold, score_filter=active_filter, score_min=score_min, score_max=score_max, pii=pii_filter, q=search_text) }}">Previous</a>
+                    </li>
+                {% endif %}
+                
+                {% for page_num in results.iter_pages(left_edge=1, right_edge=1, left_current=1, right_current=2) %}
+                    {% if page_num %}
+                        {% if page_num != results.page %}
+                            <li class="page-item">
+                                <a class="page-link" href="{{ url_for('view_results', upload_id=upload.id, page=page_num, threshold=current_threshold, score_filter=active_filter, score_min=score_min, score_max=score_max, pii=pii_filter, q=search_text) }}">{{ page_num }}</a>
+                            </li>
+                        {% else %}
+                            <li class="page-item active">
+                                <span class="page-link">{{ page_num }}</span>
+                            </li>
+                        {% endif %}
+                    {% else %}
+                        <li class="page-item disabled">
+                            <span class="page-link">...</span>
+                        </li>
+                    {% endif %}
+                {% endfor %}
+                
+                {% if results.has_next %}
+                    <li class="page-item">
+                        <a class="page-link" href="{{ url_for('view_results', upload_id=upload.id, page=results.next_num, threshold=current_threshold, score_filter=active_filter, score_min=score_min, score_max=score_max, pii=pii_filter, q=search_text) }}">Next</a>
+                    </li>
+                {% endif %}
+            </ul>
+        </nav>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Row Detail Modal -->
+<div class="modal fade" id="detailModal" tabindex="-1">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Row Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-12 mb-3">
+                        <strong>Combined Content:</strong>
+                        <pre class="mt-2 p-3 bg-light" id="modalContent" style="white-space: pre-wrap;"></pre>
+                    </div>
+                    <div class="col-4">
+                        <strong>Quality Score:</strong>
+                        <p class="mt-1" id="modalScore"></p>
+                    </div>
+                    <div class="col-4">
+                        <strong>Quality Assessment:</strong>
+                        <p class="mt-1" id="modalQuality"></p>
+                    </div>
+                    <div class="col-4">
+                        <strong>PII Detection:</strong>
+                        <p class="mt-1" id="modalPii"></p>
+                    </div>
+                    <div class="col-12">
+                        <strong>Evaluation Reason:</strong>
+                        <p class="mt-2" id="modalReason"></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+// Global variables
+let allScores = [];
+let currentThreshold = {{ current_threshold }};
+const uploadId = {{ upload.id }};
+
+// Initialize when page loads
+document.addEventListener('DOMContentLoaded', function() {
+    // Collect all scores for calculations
+    document.querySelectorAll('.result-row').forEach(row => {
+        const score = parseFloat(row.dataset.score);
+        allScores.push(score);
+    });
+    
+    // Initialize histogram
+    initHistogram();
+    
+    // Setup threshold slider
+    const slider = document.getElementById('thresholdSlider');
+    slider.addEventListener('input', function() {
+        currentThreshold = parseFloat(this.value);
+        updateThresholdDisplay();
+        updateQualityLabels();
+        updateStatistics();
+    });
+    
+    // Persist filter selections from server-side params
+    const urlParams = new URLSearchParams(window.location.search);
+    const activeFilter = urlParams.get('score_filter') || urlParams.get('filter') || '';
+    const scoreMin = urlParams.get('score_min') || '';
+    const scoreMax = urlParams.get('score_max') || '';
+    const pii = urlParams.get('pii') || '';
+
+    // Preselect quality filter
+    if (activeFilter) {
+        const qSel = document.getElementById('qualityFilter');
+        if (qSel && (activeFilter === 'good' || activeFilter === 'bad')) {
+            qSel.value = activeFilter;
+        }
+    }
+    // Preselect score range if both min and max map to a preset
+    if (scoreMin && scoreMax) {
+        const sSel = document.getElementById('scoreFilter');
+        const pair = `${parseFloat(scoreMin).toFixed(1)}-${parseFloat(scoreMax).toFixed(1)}`
+        for (const opt of sSel.options) {
+            if (opt.value === pair) { sSel.value = pair; break; }
+        }
+    }
+    // Preselect PII
+    if (pii) {
+        const pSel = document.getElementById('piiFilter');
+        if (pSel) pSel.value = pii.toLowerCase();
+    }
+    
+    // Setup modal click handlers
+    setupModalHandlers();
+});
+
+function initHistogram() {
+    const ctx = document.getElementById('scoreHistogram').getContext('2d');
+    const distribution = {{ stats.score_distribution | tojson | safe }};
+    
+    new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: ['0.0-0.1', '0.1-0.2', '0.2-0.3', '0.3-0.4', '0.4-0.5', 
+                    '0.5-0.6', '0.6-0.7', '0.7-0.8', '0.8-0.9', '0.9-1.0'],
+            datasets: [{
+                label: 'Number of Results',
+                data: distribution,
+                backgroundColor: [
+                    '#dc3545', '#dc3545', '#fd7e14', '#fd7e14', '#ffc107',
+                    '#ffc107', '#20c997', '#20c997', '#28a745', '#28a745'
+                ],
+                borderWidth: 1
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                legend: { display: false }
+            },
+            scales: {
+                y: { beginAtZero: true }
+            }
+        }
+    });
+}
+
+function updateThresholdDisplay() {
+    document.getElementById('thresholdDisplay').textContent = currentThreshold.toFixed(3);
+}
+
+function updateQualityLabels() {
+    document.querySelectorAll('.quality-cell').forEach(cell => {
+        const row = cell.closest('tr');
+        const score = parseFloat(row.dataset.score);
+        const isGood = score >= currentThreshold;
+        
+        cell.innerHTML = isGood ? 
+            '<span class="badge bg-success">Good</span>' : 
+            '<span class="badge bg-danger">Bad</span>';
+    });
+}
+
+function updateStatistics() {
+    const goodCount = allScores.filter(score => score >= currentThreshold).length;
+    const badCount = allScores.length - goodCount;
+    const goodPercentage = allScores.length > 0 ? ((goodCount / allScores.length) * 100).toFixed(1) : 0;
+    const badPercentage = allScores.length > 0 ? ((badCount / allScores.length) * 100).toFixed(1) : 0;
+    
+    document.getElementById('goodCount').innerHTML = `${goodCount} (${goodPercentage}%)`;
+    document.getElementById('badCount').innerHTML = `${badCount} (${badPercentage}%)`;
+    document.getElementById('previewGood').textContent = goodCount;
+    document.getElementById('previewBad').textContent = badCount;
+}
+
+function saveThreshold() {
+    fetch(`/update_threshold/${uploadId}`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ threshold: currentThreshold })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            // Update URL param and reload to apply server-side filters with new threshold
+            const params = new URLSearchParams(window.location.search);
+            params.set('threshold', data.threshold.toFixed(3));
+            window.location.search = params.toString();
+        } else {
+            alert('Error saving threshold: ' + data.error);
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        alert('Error saving threshold');
+    });
+}
+
+function applyFilters() {
+    const scoreFilter = document.getElementById('scoreFilter').value;
+    const qualityFilter = document.getElementById('qualityFilter').value;
+    const piiFilter = document.getElementById('piiFilter').value;
+    const searchText = document.getElementById('searchText').value.toLowerCase();
+    // Build server-side query params and navigate so pagination/statistics remain consistent
+    const params = new URLSearchParams(window.location.search);
+    params.set('threshold', currentThreshold.toFixed(3));
+    params.delete('page');
+
+    // Quality filter
+    if (qualityFilter) params.set('score_filter', qualityFilter); else params.delete('score_filter');
+    // Score range
+    if (scoreFilter) {
+        const [min, max] = scoreFilter.split('-');
+        params.set('score_min', parseFloat(min).toFixed(1));
+        params.set('score_max', parseFloat(max).toFixed(1));
+    } else {
+        params.delete('score_min');
+        params.delete('score_max');
+    }
+    // PII
+    if (piiFilter) params.set('pii', piiFilter); else params.delete('pii');
+    // Search
+    if (searchText) params.set('q', searchText); else params.delete('q');
+
+    window.location.search = params.toString();
+}
+
+function clearFilters() {
+    const params = new URLSearchParams(window.location.search);
+    params.delete('score_filter');
+    params.delete('filter');
+    params.delete('score_min');
+    params.delete('score_max');
+    params.delete('pii');
+    params.delete('q');
+    params.delete('page');
+    window.location.search = params.toString();
+}
+
+function setupModalHandlers() {
+    const rows = document.querySelectorAll('#resultsTable .result-row');
+    rows.forEach(row => {
+        row.style.cursor = 'pointer';
+        row.addEventListener('click', function() {
+            const cells = this.children;
+            const score = parseFloat(this.dataset.score);
+            const isGood = score >= currentThreshold;
+            
+            document.getElementById('modalContent').textContent = 
+                cells[1].querySelector('div').title || cells[1].textContent.trim();
+            document.getElementById('modalScore').innerHTML = 
+                `<span class="badge bg-primary">${score.toFixed(3)}</span>`;
+            document.getElementById('modalQuality').innerHTML = isGood ?
+                '<span class="badge bg-success">Good</span>' :
+                '<span class="badge bg-danger">Bad</span>';
+            document.getElementById('modalPii').innerHTML = cells[4].innerHTML;
+            document.getElementById('modalReason').textContent = cells[5].textContent.trim();
+            
+            new bootstrap.Modal(document.getElementById('detailModal')).show();
+        });
+    });
+}
+</script>
+{% endblock %}

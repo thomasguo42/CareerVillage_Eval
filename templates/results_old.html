@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2>Evaluation Results</h2>
+        <p class="text-muted">File: {{ upload.filename }} | Model: {{ upload.model_name }}</p>
+    </div>
+    <div>
+        <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">Back to Dashboard</a>
+        <a href="{{ url_for('download_file', upload_id=upload.id) }}" class="btn btn-success">Download CSV</a>
+    </div>
+</div>
+
+<!-- Criteria Used -->
+<div class="card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0">Evaluation Criteria</h5>
+    </div>
+    <div class="card-body">
+        <p class="mb-0">{{ upload.criteria }}</p>
+    </div>
+</div>
+
+<!-- Summary Statistics -->
+<div class="row mb-4">
+    <div class="col-md-3">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-primary">{{ stats.total }}</h3>
+                <p class="mb-0">Total Records</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-success">{{ stats.good }} ({{ stats.good_percentage }}%)</h3>
+                <p class="mb-0">Good Outputs</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-danger">{{ stats.bad }} ({{ 100 - stats.good_percentage }}%)</h3>
+                <p class="mb-0">Bad Outputs</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-warning">{{ stats.pii }} ({{ stats.pii_percentage }}%)</h3>
+                <p class="mb-0">Contains PII</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Filter Controls -->
+<div class="card mb-4">
+    <div class="card-body">
+        <div class="row align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">Filter by Quality</label>
+                <select class="form-select" id="qualityFilter">
+                    <option value="">All</option>
+                    <option value="good">Good Only</option>
+                    <option value="bad">Bad Only</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Filter by PII</label>
+                <select class="form-select" id="piiFilter">
+                    <option value="">All</option>
+                    <option value="true">Contains PII</option>
+                    <option value="false">No PII</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Search Description</label>
+                <input type="text" class="form-control" id="searchText" placeholder="Search in descriptions...">
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-primary w-100" onclick="applyFilters()">Apply Filters</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Results Table -->
+<div class="card">
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th style="width: 5%">#</th>
+                        <th style="width: 35%">Description</th>
+                        <th style="width: 10%">Quality</th>
+                        <th style="width: 8%">PII</th>
+                        <th style="width: 42%">Evaluation Reason</th>
+                    </tr>
+                </thead>
+                <tbody id="resultsTable">
+                    {% for result in results.items %}
+                    <tr data-quality="{{ 'good' if result.is_good_system_output else 'bad' }}" 
+                        data-pii="{{ result.contains_pii | lower }}"
+                        data-description="{{ result.description | lower }}">
+                        <td>{{ result.row_index + 1 }}</td>
+                        <td>
+                            <div class="text-truncate" style="max-width: 300px;" title="{{ result.description }}">
+                                {{ result.description }}
+                            </div>
+                        </td>
+                        <td>
+                            {% if result.is_good_system_output %}
+                                <span class="badge bg-success">Good</span>
+                            {% else %}
+                                <span class="badge bg-danger">Bad</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if result.contains_pii %}
+                                <span class="badge bg-warning">PII</span>
+                            {% else %}
+                                <span class="badge bg-light text-dark">Clean</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <small class="text-muted">{{ result.evaluation_reason }}</small>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- Pagination -->
+        {% if results.pages > 1 %}
+        <nav aria-label="Results pagination" class="mt-4">
+            <ul class="pagination justify-content-center">
+                {% if results.has_prev %}
+                    <li class="page-item">
+                        <a class="page-link" href="{{ url_for('view_results', upload_id=upload.id, page=results.prev_num) }}">Previous</a>
+                    </li>
+                {% endif %}
+                
+                {% for page_num in results.iter_pages(left_edge=1, right_edge=1, left_current=1, right_current=2) %}
+                    {% if page_num %}
+                        {% if page_num != results.page %}
+                            <li class="page-item">
+                                <a class="page-link" href="{{ url_for('view_results', upload_id=upload.id, page=page_num) }}">{{ page_num }}</a>
+                            </li>
+                        {% else %}
+                            <li class="page-item active">
+                                <span class="page-link">{{ page_num }}</span>
+                            </li>
+                        {% endif %}
+                    {% else %}
+                        <li class="page-item disabled">
+                            <span class="page-link">...</span>
+                        </li>
+                    {% endif %}
+                {% endfor %}
+                
+                {% if results.has_next %}
+                    <li class="page-item">
+                        <a class="page-link" href="{{ url_for('view_results', upload_id=upload.id, page=results.next_num) }}">Next</a>
+                    </li>
+                {% endif %}
+            </ul>
+        </nav>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Row Detail Modal -->
+<div class="modal fade" id="detailModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Row Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-12 mb-3">
+                        <strong>Description:</strong>
+                        <p class="mt-2" id="modalDescription"></p>
+                    </div>
+                    <div class="col-6">
+                        <strong>Quality Assessment:</strong>
+                        <p class="mt-1" id="modalQuality"></p>
+                    </div>
+                    <div class="col-6">
+                        <strong>PII Detection:</strong>
+                        <p class="mt-1" id="modalPii"></p>
+                    </div>
+                    <div class="col-12">
+                        <strong>Evaluation Reason:</strong>
+                        <p class="mt-2" id="modalReason"></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+function applyFilters() {
+    const qualityFilter = document.getElementById('qualityFilter').value;
+    const piiFilter = document.getElementById('piiFilter').value;
+    const searchText = document.getElementById('searchText').value.toLowerCase();
+    const rows = document.querySelectorAll('#resultsTable tr');
+    
+    rows.forEach(row => {
+        let show = true;
+        
+        // Quality filter
+        if (qualityFilter && row.dataset.quality !== qualityFilter) {
+            show = false;
+        }
+        
+        // PII filter
+        if (piiFilter && row.dataset.pii !== piiFilter) {
+            show = false;
+        }
+        
+        // Search filter
+        if (searchText && !row.dataset.description.includes(searchText)) {
+            show = false;
+        }
+        
+        row.style.display = show ? '' : 'none';
+    });
+}
+
+// Make table rows clickable to show details
+document.addEventListener('DOMContentLoaded', function() {
+    const rows = document.querySelectorAll('#resultsTable tr');
+    rows.forEach(row => {
+        row.style.cursor = 'pointer';
+        row.addEventListener('click', function() {
+            const cells = this.children;
+            document.getElementById('modalDescription').textContent = cells[1].querySelector('div').title || cells[1].textContent.trim();
+            document.getElementById('modalQuality').innerHTML = cells[2].innerHTML;
+            document.getElementById('modalPii').innerHTML = cells[3].innerHTML;
+            document.getElementById('modalReason').textContent = cells[4].textContent.trim();
+            
+            new bootstrap.Modal(document.getElementById('detailModal')).show();
+        });
+    });
+});
+</script>
+{% endblock %}

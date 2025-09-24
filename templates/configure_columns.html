@@ -1,0 +1,232 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-10">
+        <div class="card">
+            <div class="card-header">
+                <h4 class="mb-0">Configure Columns for Analysis</h4>
+                <small class="text-muted">File: {{ upload.filename }} | Model: {{ upload.model_name }}</small>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-info">
+                    <strong>Instructions:</strong>
+                    <ul class="mb-0">
+                        <li>Select which columns you want to analyze with GPT</li>
+                        <li>Provide a clear description for each selected column explaining what it contains</li>
+                        <li>Set the quality threshold (0.0 = always bad, 1.0 = always good)</li>
+                        <li>Multiple columns will be combined into a single text for analysis</li>
+                    </ul>
+                </div>
+
+                <!-- Sample Data Preview -->
+                <div class="card mb-4">
+                    <div class="card-header">
+                        <h6 class="mb-0">Data Preview (First 3 Rows)</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-striped">
+                                <thead>
+                                    <tr>
+                                        {% for column in columns %}
+                                        <th>{{ column }}</th>
+                                        {% endfor %}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for row in sample_data %}
+                                    <tr>
+                                        {% for column in columns %}
+                                        <td>
+                                            <div class="text-truncate" style="max-width: 150px;" title="{{ row[column] }}">
+                                                {{ row[column] }}
+                                            </div>
+                                        </td>
+                                        {% endfor %}
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <form method="POST" id="columnForm">
+                    <!-- Column Selection -->
+                    <div class="mb-4">
+                        <h6>Select Columns for Analysis:</h6>
+                        <div class="row">
+                            {% for column in columns %}
+                            <div class="col-md-6 col-lg-4 mb-3">
+                                <div class="form-check">
+                                    <input class="form-check-input column-checkbox" type="checkbox" 
+                                           name="selected_columns" value="{{ column }}" id="col_{{ loop.index }}">
+                                    <label class="form-check-label" for="col_{{ loop.index }}">
+                                        <strong>{{ column }}</strong>
+                                    </label>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <!-- Column Descriptions (Hidden initially) -->
+                    <div id="descriptionsSection" style="display: none;">
+                        <h6>Describe Selected Columns:</h6>
+                        <div class="alert alert-warning">
+                            <strong>Important:</strong> Provide clear, detailed descriptions for each column. 
+                            These descriptions will be sent to GPT to help it understand the content context.
+                        </div>
+                        
+                        {% for column in columns %}
+                        <div class="mb-4 column-description" id="desc_{{ column }}" style="display: none;">
+                            <label for="description_{{ column }}" class="form-label">
+                                <strong>{{ column }}</strong> - Description:
+                            </label>
+                            <textarea class="form-control" id="description_{{ column }}" 
+                                      name="description_{{ column }}" rows="3"
+                                      placeholder="Describe what this column contains and its relevance for quality evaluation..."></textarea>
+                            <div class="form-text">
+                                Example: "This column contains user feedback responses about our chatbot. Good responses should be helpful, accurate, and relevant to the user's question."
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+
+                    <!-- Quality Threshold -->
+                    <div class="mb-4">
+                        <label for="threshold" class="form-label">
+                            <strong>Quality Threshold:</strong> <span id="thresholdValue">0.5</span>
+                        </label>
+                        <input type="range" class="form-range" id="threshold" name="threshold" 
+                               min="0" max="1" step="0.1" value="0.5">
+                        <div class="d-flex justify-content-between">
+                            <small class="text-muted">0.0 (Strict)</small>
+                            <small class="text-muted">0.5 (Balanced)</small>
+                            <small class="text-muted">1.0 (Lenient)</small>
+                        </div>
+                        <div class="form-text">
+                            GPT will output a score from 0.0 to 1.0. Scores above this threshold will be classified as "Good".
+                            You can adjust this threshold later in the results view.
+                        </div>
+                    </div>
+
+                    <!-- Evaluation Criteria Display -->
+                    <div class="card mb-4">
+                        <div class="card-header">
+                            <h6 class="mb-0">Evaluation Criteria</h6>
+                        </div>
+                        <div class="card-body">
+                            <p class="mb-0">{{ upload.criteria }}</p>
+                        </div>
+                    </div>
+
+                    <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                        <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">Cancel</a>
+                        <button type="submit" class="btn btn-primary" id="submitBtn" disabled>
+                            Start Analysis
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const checkboxes = document.querySelectorAll('.column-checkbox');
+    const descriptionsSection = document.getElementById('descriptionsSection');
+    const submitBtn = document.getElementById('submitBtn');
+    const thresholdSlider = document.getElementById('threshold');
+    const thresholdValue = document.getElementById('thresholdValue');
+    
+    // Update threshold display
+    thresholdSlider.addEventListener('input', function() {
+        thresholdValue.textContent = this.value;
+    });
+    
+    // Handle column selection
+    checkboxes.forEach(checkbox => {
+        checkbox.addEventListener('change', function() {
+            const columnName = this.value;
+            const descDiv = document.getElementById(`desc_${columnName}`);
+            const descTextarea = document.querySelector(`textarea[name="description_${columnName}"]`);
+            
+            if (this.checked) {
+                descDiv.style.display = 'block';
+                descTextarea.required = true;
+            } else {
+                descDiv.style.display = 'none';
+                descTextarea.required = false;
+                descTextarea.value = '';
+            }
+            
+            updateUI();
+        });
+    });
+    
+    function updateUI() {
+        const selectedCount = document.querySelectorAll('.column-checkbox:checked').length;
+        
+        if (selectedCount > 0) {
+            descriptionsSection.style.display = 'block';
+            checkFormValidity();
+        } else {
+            descriptionsSection.style.display = 'none';
+            submitBtn.disabled = true;
+        }
+    }
+    
+    function checkFormValidity() {
+        const selectedColumns = document.querySelectorAll('.column-checkbox:checked');
+        let allDescribed = true;
+        
+        selectedColumns.forEach(checkbox => {
+            const columnName = checkbox.value;
+            const textarea = document.querySelector(`textarea[name="description_${columnName}"]`);
+            if (!textarea.value.trim()) {
+                allDescribed = false;
+            }
+        });
+        
+        submitBtn.disabled = selectedColumns.length === 0 || !allDescribed;
+    }
+    
+    // Check form validity on textarea changes
+    document.addEventListener('input', function(e) {
+        if (e.target.tagName === 'TEXTAREA') {
+            checkFormValidity();
+        }
+    });
+    
+    // Form submission validation
+    document.getElementById('columnForm').addEventListener('submit', function(e) {
+        const selectedColumns = document.querySelectorAll('.column-checkbox:checked');
+        if (selectedColumns.length === 0) {
+            e.preventDefault();
+            alert('Please select at least one column for analysis.');
+            return;
+        }
+        
+        let missingDescriptions = [];
+        selectedColumns.forEach(checkbox => {
+            const columnName = checkbox.value;
+            const textarea = document.querySelector(`textarea[name="description_${columnName}"]`);
+            if (!textarea.value.trim()) {
+                missingDescriptions.push(columnName);
+            }
+        });
+        
+        if (missingDescriptions.length > 0) {
+            e.preventDefault();
+            alert(`Please provide descriptions for: ${missingDescriptions.join(', ')}`);
+            return;
+        }
+    });
+});
+</script>
+{% endblock %}
